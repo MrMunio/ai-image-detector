@@ -8,8 +8,8 @@ per image) served through a FastAPI back end and a drag-and-drop web page.
 
 ![Detection demo](docs/images/detection_demo.png)
 
-*The web page scoring three images it has never seen: two real photographs (2.2% and 1.5% probability of AI) and a
-ChatGPT-generated image that was edited afterwards (68.0%, verdict "AI-generated").*
+*The web page scoring three images it was never trained on: an original, uncompressed Gemini-generated image
+(92.3% probability of AI, verdict "AI-generated") and two real photographs (1.5% and 2.2%).*
 
 ## Core hypothesis
 
@@ -54,8 +54,9 @@ What we learned along the way:
 ### Honest limits
 
 - The cross-validation numbers come from only 4 unseen pairs per fold, so the confidence intervals are wide.
-- Per-image confidence varies. Images in the training set are scored at 95%+, but on unseen images the probability is
-  often lower: the held-out edited ChatGPT image in the screenshot scores 68%, not 90%.
+- Per-image confidence varies. A fresh, uncompressed Gemini image we generated after training scores 92.3%, but
+  an edited, compressed ChatGPT image scores 68% and a re-saved ChatGPT preview 63%. Both are still called AI-generated,
+  but with lower confidence. Training images score 95%+, so only unseen images count as evidence.
 - Illustrations and images from other generators are not covered; the model was trained on photographic mirror pairs
   from ChatGPT and Gemini only. Re-shared-twice images and WebP 60 remain weak spots.
 - This is a proof of concept, not a production forensic tool. Use the probability as a signal, not as proof.
