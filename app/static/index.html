@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI image detector</title>
+<style>
+:root{--bg:#f6f7f5;--card:#fff;--ink:#1c2321;--mute:#5f6b67;--line:#dfe4e1;--acc:#0f6b5c;--acc-bg:#e7f3f0;--ai:#b3321f;--real:#1f6f3d;--un:#8a6100}
+@media (prefers-color-scheme:dark){:root{--bg:#131816;--card:#1b2220;--ink:#e8edea;--mute:#9aa7a2;--line:#2d3734;--acc:#55bfaa;--acc-bg:#19352f;--ai:#f08a77;--real:#7fcf9b;--un:#e0b457}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:1.6rem;margin:0}
+p{margin:.3rem 0}
+.mute{color:var(--mute);font-size:.9rem}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:18px 0 0}
+.model-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.model-ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.model-ctrl label{font-weight:600;font-size:.95rem}
+select{font:inherit;font-size:.92rem;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);max-width:100%}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pill{font:inherit;font-size:.86rem;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer;margin-top:0}
+.pill:hover{border-color:var(--acc)}
+.pill.active{border-color:var(--acc);background:var(--acc-bg);color:var(--acc);font-weight:600}
+.pill:disabled{opacity:.6;cursor:wait}
+.badge{display:inline-block;font-size:.78rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--mute);margin-left:8px;vertical-align:middle}
+#drop{display:block;margin:20px 0 24px;padding:36px 16px;border:2px dashed var(--line);border-radius:10px;background:var(--card);text-align:center;cursor:pointer}
+#drop.over,#drop:focus-within{border-color:var(--acc)}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px;display:grid;grid-template-columns:220px 1fr;gap:20px;align-items:start}
+.card img{width:100%;max-height:220px;object-fit:contain;border-radius:6px;background:var(--bg)}
+.name{overflow-wrap:anywhere}
+.verdict{font-size:1.5rem;font-weight:650}
+.ai{color:var(--ai)}.real{color:var(--real)}.un{color:var(--un)}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:currentColor}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{font:inherit;padding:7px 14px;border:1px solid var(--acc);border-radius:7px;background:transparent;color:var(--acc);cursor:pointer}
+button.sec{border-color:var(--line);color:var(--ink);font-size:.9rem;padding:5px 11px}
+button:disabled{opacity:.5;cursor:wait}
+.history{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:.85rem;color:var(--mute)}
+.tbl{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+td,th{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:640px){.card{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>AI image detector</h1>
+<p class="mute">Proof of concept trained on 20 image pairs. Expect mistakes, especially on compressed or reshared images.</p>
+
+<section class="panel" aria-label="Model configuration">
+  <div class="model-row">
+    <div class="model-ctrl">
+      <label for="modelSelect">Model</label>
+      <select id="modelSelect" disabled><option>Loading models...</option></select>
+    </div>
+    <button id="rescoreAll" class="sec" hidden>Re-score uploaded images</button>
+  </div>
+  <div class="pills" id="modelPills"></div>
+  <p class="mute" id="meta" style="margin-top:8px">Loading model details...</p>
+</section>
+
+<label id="drop"><input type="file" id="file" accept="image/*" multiple>
+<strong>Drop images here, or click to choose</strong>
+<p class="mute">JPEG, PNG or WebP, up to 30 MB each. Metadata is ignored; only pixels are scored.</p></label>
+<div id="list" aria-live="polite"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const cls=v=>v==="Real"?"real":v==="Uncertain"?"un":"ai", pct=p=>(p*100).toFixed(1)+"%";
+
+let models=[], activeModel="", switching=false;
+const cards=[];
+
+function activeEntry(){return models.find(m=>m.id===activeModel)}
+
+function renderModelMeta(note){
+  const m=activeEntry();
+  if(!m){$("meta").textContent=note||"Model details unavailable";return}
+  const c=m.config;
+  const base=`${c.architecture} · ${m.model_mb} MB · ${c.long_side||"native"} px · ${c.crops} crops · threshold ${c.threshold} (±${c.uncertain_margin}) · CPU`;
+  $("meta").textContent=note?`${note} — ${base}`:base;
+}
+
+function renderModelControls(){
+  const sel=$("modelSelect"), pills=$("modelPills");
+  sel.innerHTML=""; pills.innerHTML="";
+  for(const m of models){
+    const opt=el("option","",`${m.id} — ${m.config.architecture} (${m.model_mb} MB)`);
+    opt.value=m.id; opt.selected=m.id===activeModel;
+    sel.append(opt);
+    const pill=el("button","pill"+(m.id===activeModel?" active":""),`${m.id} (${m.model_mb} MB)`);
+    pill.type="button"; pill.disabled=switching;
+    pill.title=m.config.architecture;
+    pill.onclick=()=>switchModel(m.id);
+    pills.append(pill);
+  }
+  sel.disabled=switching||!models.length;
+  updateRescoreUI();
+}
+
+function updateRescoreUI(){
+  let stale=0;
+  for(const c of cards){
+    const diff=c.modelId!==activeModel&&!c.busy;
+    if(diff)stale++;
+    if(c.rescoreBtn){
+      c.rescoreBtn.hidden=!diff;
+      c.rescoreBtn.textContent=`Re-score with ${activeModel}`;
+    }
+  }
+  const allBtn=$("rescoreAll");
+  allBtn.hidden=stale===0||switching;
+  allBtn.textContent=`Re-score ${stale} image${stale>1?"s":""} with ${activeModel}`;
+}
+
+async function switchModel(id){
+  if(!id||id===activeModel||switching)return;
+  switching=true; renderModelControls(); renderModelMeta(`Loading ${id}`);
+  try{
+    const r=await fetch("/api/models/select",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model_id:id})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw Error(typeof j.detail==="string"?j.detail:"Failed to switch model");
+    activeModel=j.active;
+    renderModelMeta();
+  }catch(e){
+    renderModelMeta("Switch failed: "+e.message);
+  }finally{
+    switching=false; renderModelControls();
+  }
+}
+
+async function initModels(){
+  try{
+    const r=await fetch("/api/models");
+    const j=await r.json();
+    models=j.models||[]; activeModel=j.active||"";
+    renderModelControls(); renderModelMeta();
+  }catch{
+    const h=await fetch("/api/health").then(r=>r.json()).catch(()=>null);
+    if(h){$("meta").textContent=`${h.config.architecture}, ${h.model_mb} MB, running on CPU`}
+    else{$("meta").textContent="Model details unavailable"}
+  }
+}
+
+$("modelSelect").onchange=e=>switchModel(e.target.value);
+
+async function post(url,f,modelId){
+  const b=new FormData();b.append("file",f);
+  const q=modelId?`${url}?model=${encodeURIComponent(modelId)}`:url;
+  const r=await fetch(q,{method:"POST",body:b});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(typeof j.detail==="string"?j.detail:"Request failed");
+  return j;
+}
+
+function renderCardResult(state){
+  const {box,file,modelId,r,history}=state;
+  box.innerHTML="";
+  const head=el("p","mute name",file.name);
+  head.append(el("span","badge",modelId));
+  if(r.routed_to)head.append(el("span","badge",r.routed_to));
+  const status=el("p","verdict "+cls(r.verdict),r.verdict);
+  const bar=el("div","bar "+cls(r.verdict)),i=el("i");i.style.width=pct(r.probability_ai);bar.append(i);
+
+  const actions=el("div","actions");
+  const robBtn=el("button","","Run robustness test");
+  const rescoreBtn=el("button","sec","");
+  rescoreBtn.hidden=modelId===activeModel;
+  rescoreBtn.textContent=`Re-score with ${activeModel}`;
+  state.rescoreBtn=rescoreBtn;
+
+  actions.append(robBtn,rescoreBtn);
+  box.append(head,status,el("p","","Probability of AI: "+pct(r.probability_ai)),bar,
+    el("p","mute",`Crop scores: ${r.crop_scores.map(pct).join(", ")}`),
+    el("p","mute",`${r.width} x ${r.height} px, decode ${r.decode_ms} ms, model ${r.inference_ms} ms`),actions);
+
+  if(history.length>1){
+    const h=el("div","history","Compared: "+history.map(x=>`${x.modelId} ${pct(x.probability_ai)} (${x.verdict}, ${x.inference_ms} ms)`).join(" · "));
+    box.append(h);
+  }
+
+  robBtn.onclick=async()=>{
+    robBtn.disabled=true;robBtn.textContent="Testing 18 transformations";
+    try{
+      const s=await post("/api/robustness",file,modelId),t=el("table"),hdr=el("tr");
+      hdr.append(el("th","","Transformation"),el("th","","Verdict"),el("th","n","P(AI)"));t.append(hdr);
+      for(const x of s.results){const tr=el("tr");tr.append(el("td","",x.name),el("td",cls(x.verdict),x.verdict),el("td","n",pct(x.probability_ai)));t.append(tr)}
+      const w=el("div","tbl");w.append(t);box.append(w);robBtn.remove();
+    }catch(e){robBtn.disabled=false;robBtn.textContent="Retry: "+e.message}
+  };
+  rescoreBtn.onclick=()=>runPredict(state,activeModel);
+  updateRescoreUI();
+}
+
+async function runPredict(state,targetModel){
+  state.busy=true; updateRescoreUI();
+  state.box.innerHTML="";
+  const head=el("p","mute name",state.file.name);
+  if(targetModel)head.append(el("span","badge",targetModel));
+  const status=el("p","verdict","Scoring");
+  state.box.append(head,status);
+  try{
+    const r=await post("/api/predict",state.file,targetModel);
+    state.modelId=r.model_id||targetModel||activeModel;
+    state.r=r;
+    const prevIdx=state.history.findIndex(x=>x.modelId===state.modelId);
+    const entry={modelId:state.modelId,probability_ai:r.probability_ai,verdict:r.verdict,inference_ms:r.inference_ms};
+    if(prevIdx>=0)state.history[prevIdx]=entry; else state.history.push(entry);
+    state.busy=false;
+    renderCardResult(state);
+  }catch(e){
+    state.busy=false;
+    status.textContent=e.message;status.className="un";
+    updateRescoreUI();
+  }
+}
+
+async function score(f){
+  const card=el("div","card"),img=el("img"),box=el("div");
+  img.alt="";img.src=URL.createObjectURL(f);
+  card.append(img,box);$("list").prepend(card);
+  const state={file:f,box,modelId:activeModel,r:null,history:[],busy:true,rescoreBtn:null};
+  cards.unshift(state);
+  await runPredict(state,activeModel);
+}
+
+$("rescoreAll").onclick=async()=>{
+  const targets=cards.filter(c=>c.modelId!==activeModel&&!c.busy);
+  for(const c of targets)await runPredict(c,activeModel);
+};
+
+async function add(files){for(const f of files)await score(f)}
+$("file").onchange=e=>{add([...e.target.files]);e.target.value=""};
+const d=$("drop");
+d.ondragover=e=>{e.preventDefault();d.classList.add("over")};
+d.ondragleave=()=>d.classList.remove("over");
+d.ondrop=e=>{e.preventDefault();d.classList.remove("over");add([...e.dataTransfer.files])};
+
+initModels();
+</script>
+</body>
+</html>

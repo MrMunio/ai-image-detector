@@ -1,0 +1,13 @@
+.git
+.env
+dev_space
+dataset
+graft
+.trail
+.claude
+.pytest_cache
+__pycache__
+*.pyc
+tests
+training
+docs

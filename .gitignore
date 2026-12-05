@@ -1,0 +1,26 @@
+# development material
+dev_space/
+graft/
+.trail/
+.claude/
+.ignore
+CLAUDE.md
+AGENTS.md
+run.cmd
+poc_definition.txt
+
+# secrets and environments
+.env
+.env.*
+.venv/
+venv/
+
+# caches
+__pycache__/
+*.pyc
+.pytest_cache/
+*.pt
+
+# data (own photos and AI images are not redistributed) and extra model versions
+dataset/
+models/versions/
